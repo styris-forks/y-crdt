@@ -72,9 +72,9 @@ impl Doc {
     /// Creates a new document with a configured set of [Options].
     pub fn with_options(options: Options) -> Self {
         Doc {
+            blocks: BlockStore::new(options.offset_kind),
             options,
             types: HashMap::default(),
-            blocks: BlockStore::default(),
             subdocs: HashMap::default(),
             linked_by: HashMap::default(),
             pending: None,
@@ -85,9 +85,9 @@ impl Doc {
 
     pub(crate) fn new_subdoc(parent: ItemPtr, options: Options) -> Self {
         Doc {
+            blocks: BlockStore::new(options.offset_kind),
             options,
             types: HashMap::default(),
-            blocks: BlockStore::default(),
             subdocs: HashMap::default(),
             linked_by: HashMap::default(),
             pending: None,
@@ -538,6 +538,7 @@ impl Doc {
     /// Returns a block created this way, that represents the boundaries that current [ItemSlice]
     /// was representing.
     pub(crate) fn materialize(&mut self, mut slice: ItemSlice) -> ItemPtr {
+        let offset_kind = self.options.offset_kind;
         let id = slice.id().clone();
         let blocks = self.blocks.get_client_mut(&id.client).unwrap();
         let mut links = None;
@@ -551,7 +552,10 @@ impl Doc {
             slice.ptr
         } else {
             let mut i = blocks.find_index(id.clock).unwrap();
-            if let Some(new) = slice.ptr.splice(slice.start, OffsetKind::Utf16) {
+            if let Some(new) = slice
+                .ptr
+                .splice(slice.start, OffsetKind::Utf16, offset_kind)
+            {
                 if let Some(source) = links.clone() {
                     let dest = self
                         .linked_by
@@ -577,7 +581,9 @@ impl Doc {
                 let last_id = slice.last_id();
                 blocks.find_index(last_id.clock).unwrap()
             };
-            let new = ptr.splice(slice.len(), OffsetKind::Utf16).unwrap();
+            let new = ptr
+                .splice(slice.len(), OffsetKind::Utf16, offset_kind)
+                .unwrap();
             if let Some(source) = links {
                 let dest = self
                     .linked_by

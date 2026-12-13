@@ -1548,3 +1548,47 @@ fn utf16_insert_after_split_surrogate_pair() {
         "\u{FFFD}XYa"
     );
 }
+
+#[test]
+fn bytes_len_after_remote_surrogate_pair_split() {
+    // A peer that counts in UTF-16, as Yjs does, can split a surrogate pair. Each broken half
+    // becomes U+FFFD, which takes 3 bytes in UTF-8, so a document that counts in bytes sees its
+    // text grow by 2 bytes.
+    type Op = fn(&mut NodeRef<&mut Transaction<&mut Doc>>);
+    let cases: [(&str, Op); 4] = [
+        ("a\u{FFFD}b", |t| t.remove(2, 1)),
+        ("a\u{FFFD}b", |t| t.remove(1, 1)),
+        ("a\u{FFFD}", |t| t.remove(2, 2)),
+        ("a\u{FFFD}Z\u{FFFD}b", |t| t.insert_text(2, "Z")),
+    ];
+    for (expected, op) in cases {
+        for skip_gc in [true, false] {
+            let mut utf16 = utf16_doc(ClientID::new(1));
+            let mut bytes = Doc::with_options(Options {
+                skip_gc,
+                ..Options::with_client_id(ClientID::new(2))
+            });
+            utf16
+                .transact_mut()
+                .node_mut("text")
+                .unwrap()
+                .insert_text(0, "a😀b");
+            exchange_updates(&mut [&mut utf16, &mut bytes]);
+            op(&mut utf16.transact_mut().node_mut("text").unwrap());
+            exchange_updates(&mut [&mut utf16, &mut bytes]);
+            {
+                let txn = bytes.transact();
+                let text = txn.node("text").unwrap();
+                assert_eq!(text.to_string(), expected);
+                assert_eq!(text.len(), expected.len() as u32);
+            }
+
+            let mut txn = utf16.transact_mut();
+            let mut text = txn.node_mut("text").unwrap();
+            text.remove(0, text.len());
+            drop(txn);
+            exchange_updates(&mut [&mut utf16, &mut bytes]);
+            assert_eq!(bytes.transact().node("text").unwrap().len(), 0);
+        }
+    }
+}
