@@ -4,8 +4,9 @@ use crate::block::{
 };
 use crate::id_set::IdSet;
 use crate::lib0::{Decode, Decoder, Encode, Encoder, Error, MAX_PREALLOC, MalformedKind};
+use crate::nesting::nesting_depth;
 use crate::node::{NodePtr, TypePtr, TypeRef};
-use crate::transaction::TransactionState;
+use crate::transaction::{DocHandle, Transaction, TransactionState};
 use crate::utils::client_hasher::ClientHasher;
 use crate::{Doc, Str};
 use crate::{ID, StateVector};
@@ -266,6 +267,19 @@ impl Update {
     /// Returns a delete set associated with current update.
     pub fn delete_set(&self) -> &IdSet {
         &self.delete_set
+    }
+
+    /// Returns the depth of the most nested shared type this update would add to a document, where
+    /// types nested directly in a root type have a depth of 1. Returns 0 if there are none, and
+    /// [u32::MAX] if types are nested in a cycle or blocks of any client are out of order.
+    ///
+    /// Yjs deletes shared types recursively, so types that are nested too deep may overflow the stack
+    /// of other peers. This method can be used to reject such updates before
+    /// [Transaction::apply_update].
+    ///
+    /// Pending blocks are included, since this update may cause them to be integrated.
+    pub fn nesting_depth<D: DocHandle>(&self, txn: &Transaction<D>) -> u32 {
+        nesting_depth(self, txn.doc())
     }
 
     /// Merges another update into current one. Their blocks are deduplicated and reordered.

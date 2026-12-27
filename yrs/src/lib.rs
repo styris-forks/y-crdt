@@ -675,6 +675,7 @@ pub mod iter;
 pub mod json_path;
 pub mod lib0;
 mod meta;
+mod nesting;
 pub mod node;
 mod node_ref;
 mod out;
